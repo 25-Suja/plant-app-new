@@ -149,6 +149,7 @@ function ScanPage() {
         data: {
           images: shots.map((s) => ({ data: s.dataUrl, organ: s.organ })),
           region: place.displayName,
+          placeId: place.id,
         },
       })
       setResult(id)
@@ -411,12 +412,12 @@ function ResultView({
         </div>
         <p className="mt-1.5 text-xs text-muted-foreground">
           {result.agreement === 'agree'
-            ? '✓ Pl@ntNet and the botanist model agree on this species.'
+            ? '✓ Pl@ntNet and the AI second opinion agree on this species.'
             : result.agreement === 'disagree'
-              ? `Engines disagree — Pl@ntNet's top pick was ${result.plantnetTop[0]?.scientificName}. Confidence is capped; add more photos.`
-              : result.engines.botanist
-                ? 'Identified by the botanist model from your photos.'
-                : 'Identified by Pl@ntNet visual recognition.'}
+              ? 'Pl@ntNet and the AI second opinion disagree — treat this as unconfirmed and add photos.'
+              : result.engines.plantnet
+                ? 'Identified by Pl@ntNet and checked against iNaturalist sightings in your area.'
+                : 'AI model only — Pl@ntNet gave no result, so confirm this before acting.'}
         </p>
       </div>
 
@@ -448,6 +449,17 @@ function ResultView({
           </span>
           <span aria-hidden>→</span>
         </Link>
+      )}
+
+      {result.warnings?.length > 0 && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <p className="mb-1 font-semibold">Check before you rely on this</p>
+          <ul className="list-disc pl-5 text-xs">
+            {result.warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        </div>
       )}
 
       {result.keyFeatures.length > 0 && (
@@ -482,11 +494,23 @@ function ResultView({
                   </span>
                   <span className="tabular-nums text-xs text-muted-foreground">{Math.round(a.confidence * 100)}%</span>
                 </div>
+                {typeof a.localRecords === 'number' && (
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {a.localRecords.toLocaleString()} iNaturalist records in this area
+                  </p>
+                )}
                 {a.howToTell && <p className="mt-0.5 text-xs text-muted-foreground">{a.howToTell}</p>}
               </li>
             ))}
           </ul>
         </div>
+      )}
+
+      {result.aiSecondOpinion && (
+        <p className="rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground">
+          AI second opinion (not confirmed): <em>{result.aiSecondOpinion.scientificName}</em>
+          {result.aiSecondOpinion.commonName && ` · ${result.aiSecondOpinion.commonName}`}
+        </p>
       )}
 
       {result.photoTips.length > 0 && (

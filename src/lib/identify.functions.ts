@@ -1,6 +1,9 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 
+import { getJson, qs } from './inat'
+import { compareMarks, fieldMarks } from './lookalikes'
+
 // Multi-photo, two-engine plant identification.
 // 1. Pl@ntNet (when PLANTNET_API_KEY is set) proposes ranked candidates using
 //    every photo and the plant organ each one shows.
@@ -23,6 +26,8 @@ const input = z.object({
     .min(1)
     .max(5),
   region: z.string().max(200).optional(),
+  // iNaturalist place id of the selected area, used to check which species really occur there.
+  placeId: z.number().int().positive().optional(),
 })
 
 // Models occasionally answer 85 instead of 0.85.
@@ -36,6 +41,7 @@ const candidateSchema = z.object({
   commonName: z.string().optional().default(''),
   confidence,
   howToTell: z.string().optional().default(''),
+  localRecords: z.number().nullable().optional(),
 })
 
 const aiSchema = z.object({
@@ -66,14 +72,18 @@ export type Identification = {
   engines: { plantnet: boolean; botanist: boolean }
   agreement: 'agree' | 'disagree' | 'single'
   plantnetTop: Candidate[]
+  warnings: string[]
+  aiSecondOpinion?: Candidate
 }
 
 const stripPrefix = (data: string) => data.replace(/^data:image\/\w+;base64,/, '')
 const binomial = (name: string) => name.trim().toLowerCase().split(/\s+/).slice(0, 2).join(' ')
 
-async function identifyWithPlantNet(images: z.infer<typeof input>['images']): Promise<Candidate[]> {
+type PlantNetResult = { candidates: Candidate[]; note: string }
+
+async function identifyWithPlantNet(images: z.infer<typeof input>['images']): Promise<PlantNetResult> {
   const key = process.env.PLANTNET_API_KEY || process.env.FLORA_API_KEY
-  if (!key) return []
+  if (!key) return { candidates: [], note: 'Pl@ntNet is not configured (PLANTNET_API_KEY missing).' }
   const form = new FormData()
   images.forEach((img, i) => {
     const bytes = Buffer.from(stripPrefix(img.data), 'base64')
@@ -86,18 +96,42 @@ async function identifyWithPlantNet(images: z.infer<typeof input>['images']): Pr
   url.searchParams.set('include-related-images', 'false')
   try {
     const res = await fetch(url, { method: 'POST', body: form, signal: AbortSignal.timeout(25000) })
-    if (!res.ok) return []
+    if (res.status === 404) return { candidates: [], note: 'Pl@ntNet could not match this plant.' }
+    if (!res.ok) return { candidates: [], note: `Pl@ntNet returned an error (HTTP ${res.status}).` }
     const json = (await res.json()) as any
-    return (json.results ?? []).slice(0, 6).map((r: any) => ({
+    const candidates: Candidate[] = (json.results ?? []).slice(0, 6).map((r: any) => ({
       scientificName: r.species?.scientificNameWithoutAuthor ?? r.species?.scientificName ?? 'Unknown',
       commonName: r.species?.commonNames?.[0] ?? '',
       confidence: Number(r.score) || 0,
       howToTell: '',
     }))
+    return { candidates, note: candidates.length ? '' : 'Pl@ntNet returned no matches.' }
   } catch {
-    return []
+    return { candidates: [], note: 'Pl@ntNet did not respond in time.' }
   }
 }
+
+/** Research-grade iNaturalist observations of this species inside the selected area (null if it could not be checked). */
+async function localRecords(name: string, placeId: number): Promise<number | null> {
+  try {
+    const api = 'https://api.inaturalist.org/v1'
+    const t = await getJson(`${api}/taxa?${qs({ q: name, rank: 'species', per_page: 5 })}`, 0)
+    const hit = (t.results ?? []).find(
+      (r: any) => binomial(r.name ?? '') === binomial(name) || binomial(r.matched_term ?? '') === binomial(name),
+    )
+    if (!hit?.id) return null
+    const o = await getJson(
+      `${api}/observations?${qs({ taxon_id: hit.id, place_id: placeId, quality_grade: 'research', per_page: 0 })}`,
+      0,
+    )
+    return typeof o.total_results === 'number' ? o.total_results : null
+  } catch {
+    return null
+  }
+}
+
+// A species with no research-grade sightings in the area is less likely; one seen often is more likely.
+const prior = (n: number | null | undefined) => (n == null ? 1 : n === 0 ? 0.5 : n < 5 ? 0.85 : 1)
 
 const BOTANIST_PROMPT = (region: string, organs: string[], plantnet: Candidate[]) => `You are an expert field botanist helping volunteers identify plants, especially invasive plants, from phone photos taken in the field (often in shaded woodland with uneven light, partial views, and cluttered backgrounds).
 
@@ -106,8 +140,12 @@ Observer's region: ${region || 'not specified'}.
 ${
   plantnet.length
     ? `A visual-recognition service (Pl@ntNet) proposed these candidates with scores:\n${plantnet
-        .map((c) => `- ${c.scientificName}${c.commonName ? ` (${c.commonName})` : ''}: ${(c.confidence * 100).toFixed(1)}%`)
-        .join('\n')}\nTreat these as hints, not answers — verify each against what is actually visible.`
+        .map(
+          (c) =>
+            `- ${c.scientificName}${c.commonName ? ` (${c.commonName})` : ''}: ${(c.confidence * 100).toFixed(1)}%` +
+            (c.localRecords == null ? '' : `, ${c.localRecords} research-grade iNaturalist records in the observer's area`),
+        )
+        .join('\n')}\nThese come from a plant-specific recognition model. Prefer one of them unless the photos clearly contradict it, and say which visible feature decides it. Do not invent features that are not visible.`
     : 'No other recognition service was available; identify from the photos alone.'
 }
 
@@ -196,69 +234,139 @@ async function identifyWithBotanist(
   return aiSchema.parse(JSON.parse(match[0]))
 }
 
+export type Ranked = Candidate & { adjusted: number }
+
+/** Combine Pl@ntNet (main), iNaturalist local checks and the AI second opinion into one honest result. Pure, so it can be tested. */
+export function combineIdentification(
+  pn: { note: string },
+  ranked: Ranked[],
+  rankedCandidates: Candidate[],
+  ai: z.infer<typeof aiSchema> | null,
+  region: string,
+): Identification | null {
+  const warnings: string[] = []
+  const genericTips = [
+    'A close-up of one whole leaf (top side), then the underside.',
+    'The twig showing buds and bark.',
+    'Flowers or fruit, if present.',
+  ]
+
+  // ---- Case A: Pl@ntNet produced candidates
+  if (ranked.length) {
+    const top = ranked[0]
+    const second = ranked[1]
+    const aiAgrees = !!ai && ai.isPlant && binomial(ai.scientificName) === binomial(top.scientificName)
+    const aiDisagrees = !!ai && ai.isPlant && !aiAgrees
+
+    let confidence = Math.min(top.adjusted, 0.85)
+    let agreement: Identification['agreement'] = 'single'
+    if (aiAgrees && ai) {
+      agreement = 'agree'
+      confidence = Math.min(0.97, Math.max(confidence, 1 - (1 - confidence) * (1 - ai.confidence * 0.6)))
+    } else if (aiDisagrees) {
+      agreement = 'disagree'
+      confidence = Math.min(confidence, 0.6)
+      warnings.push(
+        `The second-opinion model suggested ${ai!.scientificName} instead. Pl@ntNet is the main identifier, so treat this as unconfirmed.`,
+      )
+    }
+
+    const closeCall = !!second && second.adjusted >= top.adjusted * 0.6
+    if (closeCall) {
+      confidence = Math.min(confidence, 0.7)
+      warnings.push(`Close call between ${top.scientificName} and ${second.scientificName}.`)
+    }
+    if (top.localRecords === 0) {
+      warnings.push(`There are no research-grade iNaturalist records of ${top.scientificName} in ${region || 'the selected area'}. Double-check this identification.`)
+    }
+
+    const alternatives: Candidate[] = ranked.slice(1, 4).map(({ adjusted: _a, ...c }) => ({
+      ...c,
+      howToTell: c.howToTell || fieldMarks(c.scientificName),
+    }))
+    let aiSecondOpinion: Candidate | undefined
+    if (aiDisagrees && ai) {
+      aiSecondOpinion = {
+        scientificName: ai.scientificName,
+        commonName: ai.commonName,
+        confidence: ai.confidence,
+        howToTell: ai.reasoning,
+      }
+    }
+
+    const needsMorePhotos = confidence < 0.6 || aiDisagrees || closeCall
+    const marks = closeCall ? compareMarks(top.scientificName, second.scientificName) : []
+    return {
+      isPlant: ai?.isPlant === false && top.confidence < 0.3 ? false : true,
+      scientificName: top.scientificName,
+      commonName: top.commonName,
+      family: aiAgrees && ai ? ai.family : '',
+      confidence,
+      keyFeatures: aiAgrees && ai ? ai.keyFeatures : [],
+      reasoning: aiAgrees && ai ? ai.reasoning : 'Identified by Pl@ntNet and checked against iNaturalist sightings in your area.',
+      alternatives,
+      photoTips: needsMorePhotos ? [...marks, ...(aiAgrees && ai ? ai.photoTips : []), ...genericTips].slice(0, 5) : aiAgrees && ai ? ai.photoTips : [],
+      needsMorePhotos,
+      engines: { plantnet: true, botanist: !!ai },
+      agreement,
+      plantnetTop: rankedCandidates,
+      warnings,
+      aiSecondOpinion,
+    }
+  }
+
+  // ---- Case B: Pl@ntNet unavailable; only the second-opinion model answered (lowest trust)
+  if (ai) {
+    warnings.push(`${pn.note || 'Pl@ntNet gave no result.'} This answer comes from the AI model alone and is less reliable — confirm it before acting.`)
+    return {
+      ...ai,
+      confidence: Math.min(ai.confidence, 0.6),
+      needsMorePhotos: true,
+      photoTips: ai.photoTips.length ? ai.photoTips : genericTips,
+      engines: { plantnet: false, botanist: true },
+      agreement: 'single',
+      plantnetTop: [],
+      warnings,
+    }
+  }
+  return null
+}
+
 export const identifyPlant = createServerFn({ method: 'POST' })
   .validator(input)
   .handler(async ({ data }): Promise<Identification> => {
     const region = data.region ?? ''
-    const plantnet = await identifyWithPlantNet(data.images)
+    const pn = await identifyWithPlantNet(data.images)
 
-    let botanist: z.infer<typeof aiSchema> | null = null
+    // Check every Pl@ntNet candidate against what iNaturalist users have really recorded in the selected area.
+    const checked: Candidate[] = data.placeId
+      ? await Promise.all(
+          pn.candidates.map(async (c) => ({ ...c, localRecords: await localRecords(c.scientificName, data.placeId!) })),
+        )
+      : pn.candidates
+    const ranked = checked
+      .map((c) => ({ ...c, adjusted: c.confidence * prior(c.localRecords) }))
+      .sort((x, y) => y.adjusted - x.adjusted)
+    const rankedCandidates: Candidate[] = ranked.map(({ adjusted: _a, ...c }) => c)
+
+    // The vision model is only a second opinion; it never overrides Pl@ntNet.
+    let ai: z.infer<typeof aiSchema> | null = null
     let aiError = ''
     try {
-      botanist = await identifyWithBotanist(data.images, region, plantnet)
+      ai = await identifyWithBotanist(data.images, region, rankedCandidates)
     } catch (error) {
-      console.error('Botanist identification failed', error)
+      console.error('Second-opinion model failed', error)
       aiError = error instanceof Error ? error.message.slice(0, 200) : 'unknown error'
     }
 
-    if (!botanist && !plantnet.length) {
-      const keys = [
-        process.env.PLANTNET_API_KEY ? 'PlantNet key: set' : 'PlantNet key: MISSING',
-        process.env.GROQ_API_KEY ? 'Groq key: set' : 'Groq key: missing',
-        process.env.ANTHROPIC_API_KEY ? 'Anthropic key: set' : 'Anthropic key: missing',
-      ].join(', ')
-      throw new Error(`Identification is unavailable right now (${keys}; AI error: ${aiError || 'none'}).`)
-    }
+    const combined = combineIdentification(pn, ranked, rankedCandidates, ai, region)
+    if (combined) return combined
 
-    if (!botanist) {
-      const [top, ...rest] = plantnet
-      return {
-        isPlant: true,
-        scientificName: top.scientificName,
-        commonName: top.commonName,
-        family: '',
-        confidence: top.confidence,
-        keyFeatures: [],
-        reasoning: 'Identified by Pl@ntNet visual recognition.',
-        alternatives: rest.slice(0, 3),
-        photoTips: top.confidence < 0.5 ? ['Add a close-up of a single leaf and one of the stem or bark.'] : [],
-        needsMorePhotos: top.confidence < 0.5,
-        engines: { plantnet: true, botanist: false },
-        agreement: 'single',
-        plantnetTop: plantnet,
-      }
-    }
-
-    const ai = botanist
-    // Cross-check the two engines. Agreement raises confidence; disagreement caps it.
-    const pnMatch = plantnet.find((c) => binomial(c.scientificName) === binomial(ai.scientificName))
-    const agreement: Identification['agreement'] = !plantnet.length
-      ? 'single'
-      : pnMatch
-        ? 'agree'
-        : 'disagree'
-    let confidence = ai.confidence
-    if (pnMatch) {
-      confidence = Math.min(0.99, 1 - (1 - ai.confidence) * (1 - pnMatch.confidence))
-    } else if (agreement === 'disagree') {
-      confidence = Math.min(confidence, 0.75)
-    }
-
-    return {
-      ...ai,
-      confidence,
-      engines: { plantnet: plantnet.length > 0, botanist: true },
-      agreement,
-      plantnetTop: plantnet,
-    }
+    // ---- Case C: nothing worked
+    const keys = [
+      process.env.PLANTNET_API_KEY ? 'PlantNet key: set' : 'PlantNet key: MISSING',
+      process.env.GROQ_API_KEY ? 'Groq key: set' : 'Groq key: missing',
+      process.env.ANTHROPIC_API_KEY ? 'Anthropic key: set' : 'Anthropic key: missing',
+    ].join(', ')
+    throw new Error(`Identification is unavailable right now (${keys}; ${pn.note || 'Pl@ntNet: no result'}; AI error: ${aiError || 'none'}).`)
   })
