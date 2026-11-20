@@ -11,6 +11,7 @@ import {
   Lock,
   Mail,
   Map,
+  MapPin,
   Menu,
   NotebookPen,
   Play,
@@ -65,6 +66,7 @@ const NAV = [
   { to: '/scan', label: 'Scan a Plant', icon: Camera },
   { to: '/disposal', label: 'Disposal', icon: Recycle },
   { to: '/maps', label: 'Maps', icon: Map },
+  { to: '/region', label: 'By State', icon: MapPin },
   { to: '/research', label: 'Research', icon: BookOpen },
   { to: '/about', label: 'About Us', icon: Info },
 ] as const

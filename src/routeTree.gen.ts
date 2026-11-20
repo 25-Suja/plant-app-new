@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as DisposalRouteImport } from './routes/disposal'
 import { Route as MapsRouteImport } from './routes/maps'
+import { Route as RegionRouteImport } from './routes/region'
 import { Route as ResearchRouteImport } from './routes/research'
 import { Route as ScanRouteImport } from './routes/scan'
 
@@ -36,6 +37,11 @@ const MapsRoute = MapsRouteImport.update({
   path: '/maps',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RegionRoute = RegionRouteImport.update({
+  id: '/region',
+  path: '/region',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ResearchRoute = ResearchRouteImport.update({
   id: '/research',
   path: '/research',
@@ -52,6 +58,7 @@ export interface FileRoutesByFullPath {
   '/about': typeof AboutRoute
   '/disposal': typeof DisposalRoute
   '/maps': typeof MapsRoute
+  '/region': typeof RegionRoute
   '/research': typeof ResearchRoute
   '/scan': typeof ScanRoute
 }
@@ -60,6 +67,7 @@ export interface FileRoutesByTo {
   '/about': typeof AboutRoute
   '/disposal': typeof DisposalRoute
   '/maps': typeof MapsRoute
+  '/region': typeof RegionRoute
   '/research': typeof ResearchRoute
   '/scan': typeof ScanRoute
 }
@@ -69,16 +77,25 @@ export interface FileRoutesById {
   '/about': typeof AboutRoute
   '/disposal': typeof DisposalRoute
   '/maps': typeof MapsRoute
+  '/region': typeof RegionRoute
   '/research': typeof ResearchRoute
   '/scan': typeof ScanRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/about' | '/disposal' | '/maps' | '/research' | '/scan'
+  fullPaths:
+    '/' | '/about' | '/disposal' | '/maps' | '/region' | '/research' | '/scan'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/about' | '/disposal' | '/maps' | '/research' | '/scan'
+  to: '/' | '/about' | '/disposal' | '/maps' | '/region' | '/research' | '/scan'
   id:
-    '__root__' | '/' | '/about' | '/disposal' | '/maps' | '/research' | '/scan'
+    | '__root__'
+    | '/'
+    | '/about'
+    | '/disposal'
+    | '/maps'
+    | '/region'
+    | '/research'
+    | '/scan'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -86,6 +103,7 @@ export interface RootRouteChildren {
   AboutRoute: typeof AboutRoute
   DisposalRoute: typeof DisposalRoute
   MapsRoute: typeof MapsRoute
+  RegionRoute: typeof RegionRoute
   ResearchRoute: typeof ResearchRoute
   ScanRoute: typeof ScanRoute
 }
@@ -120,6 +138,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MapsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/region': {
+      id: '/region'
+      path: '/region'
+      fullPath: '/region'
+      preLoaderRoute: typeof RegionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/research': {
       id: '/research'
       path: '/research'
@@ -142,6 +167,7 @@ const rootRouteChildren: RootRouteChildren = {
   AboutRoute: AboutRoute,
   DisposalRoute: DisposalRoute,
   MapsRoute: MapsRoute,
+  RegionRoute: RegionRoute,
   ResearchRoute: ResearchRoute,
   ScanRoute: ScanRoute,
 }
