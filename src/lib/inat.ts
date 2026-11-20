@@ -206,13 +206,14 @@ export async function buildPlantMap(
 
 
 export type CountryStatus = { iso: string; name: string; status: MapStatus; raw: string }
+export type ProvinceRecord = { name: string; iso: string | null; status: MapStatus; raw: string }
 
 export type WorldMapResult = {
   scientificName: string
   commonName?: string
   taxonId: number
   countries: CountryStatus[]
-  regions: MapRegion[]
+  provinceRecords: ProvinceRecord[]
   unmatched: string[]
   message: string
 }
@@ -225,6 +226,8 @@ function toWorldStatus(recorded: string | null, scientificName: string): MapStat
   }
   return 'unknown'
 }
+
+const RANK: Record<MapStatus, number> = { invasive: 3, introduced: 2, native: 1, unknown: 0 }
 
 export async function buildWorldMap(
   plantName: string,
@@ -240,77 +243,45 @@ export async function buildWorldMap(
   const detail = await getJson(`${API}/taxa/${taxon.id}`)
   const listedTaxa: any[] = detail.results?.[0]?.listed_taxa ?? []
 
-  const listed = new Map<number, string>()
   const countries = new Map<string, CountryStatus>()
+  const provinceRecords: ProvinceRecord[] = []
   const unmatched: string[] = []
   for (const lt of listedTaxa) {
     const place = lt.place
-    const id: number | undefined = place?.id ?? lt.place_id
     const means = lt.establishment_means ? String(lt.establishment_means).toLowerCase() : null
-    if (!id || !means) continue
-    listed.set(id, means)
     const name: string = place?.name ?? place?.display_name ?? ''
-    const iso = name ? countryCode(name) : null
+    if (!means || !name) continue
+    const status = toWorldStatus(means, scientificName)
+    const iso = countryCode(name)
     if (iso) {
-      const status = toWorldStatus(means, scientificName)
       const prev = countries.get(iso)
-      // If a country has several records, keep the most specific signal: invasive > introduced > native > unknown.
-      const rank: Record<MapStatus, number> = { invasive: 3, introduced: 2, native: 1, unknown: 0 }
-      if (!prev || rank[status] > rank[prev.status]) countries.set(iso, { iso, name, status, raw: means })
-    } else if (place?.admin_level === 0 && name) {
+      if (!prev || RANK[status] > RANK[prev.status]) countries.set(iso, { iso, name, status, raw: means })
+      continue
+    }
+    if (place?.admin_level === 0) {
       unmatched.push(name)
+      continue
     }
-  }
-
-  // State / province polygons from observation locations (as before), but never fatal.
-  let regions: MapRegion[] = []
-  let failed = 0
-  try {
-    onProgress?.('Loading state and province boundaries…')
-    const obs = await getJson(
-      `${API}/observations?${qs({ taxon_id: taxon.id, geo: 'true', per_page: 200, order: 'desc', quality_grade: 'research' })}`,
-    )
-    const counts = new Map<number, number>()
-    for (const o of obs.results ?? []) for (const id of o.place_ids ?? []) counts.set(id, (counts.get(id) ?? 0) + 1)
-    const topPlaces = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 100).map(([id]) => id)
-    const places: any[] = []
-    for (let i = 0; i < topPlaces.length; i += 25) {
-      const json = await getJson(`${API}/places/${topPlaces.slice(i, i + 25).join(',')}`)
-      places.push(...(json.results ?? []))
-    }
-    const admin = places.filter((p) => p.place_type === ADMINISTRATIVE_PLACE_TYPE && p.geometry_geojson?.coordinates)
-    onProgress?.(`Checking status in ${admin.length} states / provinces…`)
-    const { results, failed: f } = await pool(admin, 6, async (p) => {
-      const recorded = listed.get(p.id) ?? (await lookupAtPlace(scientificName, p.id))
-      return {
-        placeId: p.id,
-        name: p.display_name ?? p.name,
-        status: toWorldStatus(recorded, scientificName),
-        geometry: p.geometry_geojson,
-      } satisfies MapRegion
-    })
-    failed = f
-    regions = results.filter((r): r is MapRegion => !!r)
-  } catch {
-    // Country colors are still shown.
+    // State / province records are shown by iNaturalist as "Name, XX" (XX = country code).
+    const display: string = place?.display_name ?? ''
+    const m = display.match(/^(.+),\s*([A-Z]{2})$/)
+    if (m && !m[1].includes(',')) provinceRecords.push({ name: m[1].trim(), iso: m[2], status, raw: means })
+    else if (!display.includes(',')) provinceRecords.push({ name, iso: null, status, raw: means })
   }
 
   const list = [...countries.values()]
-  if (!list.length && !regions.length) {
+  if (!list.length && !provinceRecords.length) {
     throw new Error(
       `iNaturalist has no recorded native/introduced status for ${scientificName}. Nothing is shown rather than guessing.`,
     )
   }
-  const coloured = list.filter((c) => c.status !== 'unknown').length
-  let message = `${scientificName}: ${coloured} countries and ${regions.filter((r) => r.status !== 'unknown').length} states/provinces colored from iNaturalist status records.`
-  if (failed) message += ` ${failed} region request(s) failed.`
   return {
     scientificName,
     commonName: taxon.preferred_common_name,
     taxonId: taxon.id,
     countries: list,
-    regions,
+    provinceRecords,
     unmatched,
-    message,
+    message: `${scientificName}: iNaturalist has status records for ${list.length} countries and ${provinceRecords.length} states/provinces.`,
   }
 }

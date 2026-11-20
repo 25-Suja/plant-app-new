@@ -525,6 +525,14 @@ function ResultView({
                     {a.localRecords.toLocaleString()} iNaturalist records in this area
                   </p>
                 )}
+                {typeof a.gbifRecords === 'number' && (
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {a.gbifRecords.toLocaleString()} GBIF records in and around this area
+                  </p>
+                )}
+                {a.gbifName && (
+                  <p className="mt-0.5 text-xs text-muted-foreground">GBIF lists the accepted name as <em>{a.gbifName}</em>.</p>
+                )}
                 {a.howToTell && <p className="mt-0.5 text-xs text-muted-foreground">{a.howToTell}</p>}
               </li>
             ))}

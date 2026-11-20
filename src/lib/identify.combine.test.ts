@@ -24,8 +24,11 @@ const ai = (scientificName: string, confidence = 0.9) => ({
   needsMorePhotos: false,
 })
 
+const runMany = (ranked: Ranked[], list: ReturnType<typeof ai>[]) =>
+  combineIdentification({ note: '' }, ranked.sort((a, b) => b.adjusted - a.adjusted), ranked, list, 'Connecticut, US')
+
 const run = (ranked: Ranked[], aiResult: ReturnType<typeof ai> | null, note = '') =>
-  combineIdentification({ note }, ranked.sort((a, b) => b.adjusted - a.adjusted), ranked, aiResult, 'Connecticut, US')
+  combineIdentification({ note }, ranked.sort((a, b) => b.adjusted - a.adjusted), ranked, aiResult ? [aiResult] : [], 'Connecticut, US')
 
 describe('combineIdentification', () => {
   const buckthorns = () => [
@@ -66,7 +69,7 @@ describe('combineIdentification', () => {
 
   it('warns when the top pick has no local records at all', () => {
     const r = run([cand('Frangula alnus', 0.9, 0)], null)!
-    expect(r.warnings.join(' ')).toMatch(/no research-grade iNaturalist records/i)
+    expect(r.warnings.join(' ')).toMatch(/no research-grade iNaturalist or GBIF records/i)
   })
 
   it('falls back to the AI alone with low trust and says why', () => {
@@ -78,5 +81,59 @@ describe('combineIdentification', () => {
 
   it('returns null when nothing identified the plant', () => {
     expect(run([], null)).toBeNull()
+  })
+
+  it('lets two AI models break a close call, but only among Pl@ntNet candidates', () => {
+    const ranked = [cand('Frangula alnus', 0.4, 4200), cand('Rhamnus cathartica', 0.38, 5100)]
+    const r = runMany(ranked, [ai('Rhamnus cathartica', 0.8), ai('Rhamnus cathartica', 0.8)])!
+    expect(r.scientificName).toBe('Rhamnus cathartica')
+  })
+
+  it('never promotes a species Pl@ntNet did not propose, even if every AI says so', () => {
+    const r = runMany([cand('Frangula alnus', 0.7, 4200)], [ai('Ailanthus altissima'), ai('Ailanthus altissima')])!
+    expect(r.scientificName).toBe('Frangula alnus')
+    expect(r.agreement).toBe('disagree')
+  })
+
+  it('uses several AI models together when Pl@ntNet is unavailable', () => {
+    const r = runMany([], [ai('Frangula alnus', 0.9), ai('Frangula alnus', 0.8)])!
+    expect(r.scientificName).toBe('Frangula alnus')
+    expect(r.confidence).toBeLessThanOrEqual(0.7)
+    expect(r.engines.plantnet).toBe(false)
+  })
+})
+
+describe('look-alike groups (dodders)', () => {
+  const dodders = () => [
+    cand('Cuscuta campestris', 0.45, 3, 'field dodder'),
+    cand('Cuscuta gronovii', 0.3, 800, 'swamp dodder'),
+    cand('Cuscuta japonica', 0.1, 0, 'Japanese dodder'),
+  ]
+
+  it('says it is a dodder but not which species, and lists the real differences', () => {
+    const r = run(dodders(), null)!
+    expect(r.groupNote?.title).toMatch(/Dodder/)
+    expect(r.groupNote?.text).toMatch(/devil's guts/i)
+    expect(r.confidence).toBeLessThanOrEqual(0.5)
+    expect(r.needsMorePhotos).toBe(true)
+    expect(r.groupNote?.marks.length).toBeGreaterThanOrEqual(3)
+    expect(r.groupNote?.marks.map((m) => m.text).join(' ')).toMatch(/spaghetti/)
+    expect(r.groupNote?.sources.length).toBeGreaterThan(0)
+    expect(r.photoTips.join(' ')).toMatch(/flowers/)
+  })
+
+  it('does not call a normal species-level pick a "close call" inside the dodder group', () => {
+    const r = run(dodders(), null)!
+    expect(r.warnings.join(' ')).not.toMatch(/Close call/)
+  })
+
+  it('treats an AI genus-level answer ("Cuscuta sp.") as agreeing with a dodder pick', () => {
+    const r = run(dodders(), ai('Cuscuta sp.'))!
+    expect(r.agreement).toBe('agree')
+    expect(r.scientificName).toBe('Cuscuta campestris')
+  })
+
+  it('adds no group note for ordinary plants', () => {
+    expect(run([cand('Frangula alnus', 0.8, 4200)], null)!.groupNote).toBeUndefined()
   })
 })

@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { buildWorldMap, type MapStatus, type WorldMapResult } from '@/lib/inat'
 import { getMapboxToken } from '@/lib/mapbox.functions'
+import { buildProvinceIndex, matchProvince, type ProvinceCollection, type ProvinceIndex } from '@/lib/provinces'
 import { cn } from '@/lib/utils'
 
 export const Route = createFileRoute('/maps')({
@@ -45,6 +46,7 @@ function MapsPage() {
   const [info, setInfo] = useState<string>('')
   const [mapState, setMapState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [mapError, setMapError] = useState('')
+  const [provReady, setProvReady] = useState(false)
 
   // Pre-fill from the Research page.
   useEffect(() => {
@@ -65,6 +67,8 @@ function MapsPage() {
   const mapRef = useRef<any>(null)
   const readyRef = useRef(false)
   const resultRef = useRef<WorldMapResult | null>(null)
+  const provRef = useRef<{ index: ProvinceIndex; data: ProvinceCollection } | null>(null)
+  const placedRef = useRef<Map<string, { status: MapStatus; raw: string }>>(new Map())
 
   // Create the Mapbox map once, in the browser only.
   useEffect(() => {
@@ -72,6 +76,16 @@ function MapsPage() {
     let map: any
     ;(async () => {
       try {
+        try {
+          const res = await fetch('/data/provinces.json')
+          if (res.ok) {
+            const data = (await res.json()) as ProvinceCollection
+            provRef.current = { data, index: buildProvinceIndex(data) }
+            if (!cancelled) setProvReady(true)
+          }
+        } catch {
+          /* the map still works with country colors */
+        }
         const { token, problem } = await getMapboxToken()
         if (!token) throw new Error(problem || 'Mapbox token missing.')
         const mod: any = await import('mapbox-gl')
@@ -103,44 +117,42 @@ function MapsPage() {
               source: 'countries',
               'source-layer': 'country_boundaries',
               filter: ['any', ['==', 'all', ['get', 'worldview']], ['in', 'US', ['get', 'worldview']]],
-              paint: { 'fill-color': NO_FILL, 'fill-opacity': 0.78 },
+              paint: { 'fill-color': NO_FILL, 'fill-opacity': 0.42 },
             },
             firstSymbol,
           )
-          map.addSource('states', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+          // Every state / province in the world: thin outlines, a faint fill for hit-testing,
+          // and a solid fill only for provinces iNaturalist lists a status for.
+          map.addSource('provinces', { type: 'geojson', data: provRef.current?.data ?? { type: 'FeatureCollection', features: [] } })
+          map.addLayer({ id: 'prov-hit', type: 'fill', source: 'provinces', paint: { 'fill-color': '#000000', 'fill-opacity': 0.001 } }, firstSymbol)
+          map.addLayer({ id: 'prov-fill', type: 'fill', source: 'provinces', paint: { 'fill-color': NO_FILL, 'fill-opacity': 0.9 } }, firstSymbol)
           map.addLayer(
             {
-              id: 'state-fill',
-              type: 'fill',
-              source: 'states',
-              paint: {
-                'fill-color': ['match', ['get', 'status'], 'native', STATUS_COLORS.native, 'introduced', STATUS_COLORS.introduced, 'invasive', STATUS_COLORS.invasive, STATUS_COLORS.unknown],
-                'fill-opacity': 0.85,
-              },
-            },
-            firstSymbol,
-          )
-          map.addLayer(
-            {
-              id: 'state-line',
+              id: 'prov-line',
               type: 'line',
-              source: 'states',
-              paint: { 'line-color': '#ffffff', 'line-width': 0.8 },
+              source: 'provinces',
+              paint: { 'line-color': '#5f7161', 'line-width': ['interpolate', ['linear'], ['zoom'], 0, 0.15, 4, 0.6], 'line-opacity': 0.55 },
             },
             firstSymbol,
           )
 
           const describe = (e: any) => {
-            const f = map.queryRenderedFeatures(e.point, { layers: ['state-fill', 'country-fill'] })?.[0]
-            if (!f) return setInfo('')
+            const hits = map.queryRenderedFeatures(e.point, { layers: ['prov-hit', 'country-fill'] }) as any[]
+            const prov = hits.find((h) => h.layer.id === 'prov-hit')
+            const ctry = hits.find((h) => h.layer.id === 'country-fill')
             const r = resultRef.current
-            if (f.layer.id === 'state-fill') {
-              return setInfo(`${f.properties.name} · ${f.properties.status}`)
+            const iso = ctry?.properties?.iso_3166_1 ?? prov?.properties?.iso_a2
+            const crec = r?.countries.find((c) => c.iso === iso)
+            const cname = ctry?.properties?.name_en ?? prov?.properties?.admin ?? iso ?? ''
+            if (!prov && !ctry) return setInfo('')
+            if (prov) {
+              const rec = placedRef.current.get(prov.properties.adm1_code)
+              const label = `${prov.properties.name}, ${cname}`
+              if (rec) return setInfo(`${label} · ${rec.status === 'unknown' ? rec.raw : rec.status} (state/province record)`)
+              if (crec) return setInfo(`${label} · no separate record — country record: ${crec.status === 'unknown' ? crec.raw : crec.status}`)
+              return setInfo(`${label} · no status recorded`)
             }
-            const iso = f.properties.iso_3166_1
-            const rec = r?.countries.find((c) => c.iso === iso)
-            const name = f.properties.name_en ?? rec?.name ?? iso
-            setInfo(rec ? `${name} · ${rec.status === 'unknown' ? rec.raw : rec.status}` : `${name} · no status recorded`)
+            setInfo(crec ? `${cname} · ${crec.status === 'unknown' ? crec.raw : crec.status}` : `${cname} · no status recorded`)
           }
           map.on('mousemove', describe)
           map.on('click', describe)
@@ -181,18 +193,45 @@ function MapsPage() {
       if (byStatus[s].length) expr.push(byStatus[s], STATUS_COLORS[s])
     })
     map.setPaintProperty('country-fill', 'fill-color', expr.length > 2 ? [...expr, NO_FILL] : NO_FILL)
-    const features = (r?.regions ?? []).map((g) => ({
-      type: 'Feature',
-      properties: { name: g.name, status: g.status },
-      geometry: g.geometry,
-    }))
-    map.getSource('states')?.setData({ type: 'FeatureCollection', features })
+    const provByStatus: Record<MapStatus, string[]> = { native: [], introduced: [], invasive: [], unknown: [] }
+    placedRef.current.forEach((v, id) => provByStatus[v.status].push(id))
+    const pexpr: any[] = ['match', ['get', 'adm1_code']]
+    ;(['native', 'introduced', 'invasive', 'unknown'] as MapStatus[]).forEach((st) => {
+      if (provByStatus[st].length) pexpr.push(provByStatus[st], STATUS_COLORS[st])
+    })
+    map.setPaintProperty('prov-fill', 'fill-color', pexpr.length > 2 ? [...pexpr, NO_FILL] : NO_FILL)
   }
+
+  // Match iNaturalist state/province records to the worldwide boundaries.
+  const placed = useMemo(() => {
+    const byId = new Map<string, { status: MapStatus; raw: string; name: string }>()
+    const unplaced: string[] = []
+    const idx = provRef.current?.index
+    if (result && idx) {
+      const RANK: Record<MapStatus, number> = { invasive: 3, introduced: 2, native: 1, unknown: 0 }
+      for (const rec of result.provinceRecords) {
+        const ids = matchProvince(rec.name, rec.iso, idx)
+        if (!ids.length) {
+          unplaced.push(rec.iso ? `${rec.name}, ${rec.iso}` : rec.name)
+          continue
+        }
+        for (const id of ids) {
+          const prev = byId.get(id)
+          if (!prev || RANK[rec.status] > RANK[prev.status]) {
+            const meta = idx.info.get(id)
+            byId.set(id, { status: rec.status, raw: rec.raw, name: meta ? `${meta.name}, ${meta.country}` : rec.name })
+          }
+        }
+      }
+    }
+    return { byId, unplaced }
+  }, [result, provReady])
 
   useEffect(() => {
     resultRef.current = result
+    placedRef.current = placed.byId
     paint(result)
-  }, [result])
+  }, [result, placed])
 
   const run = async (name: string) => {
     const q = name.trim()
@@ -219,17 +258,17 @@ function MapsPage() {
   const counts = useMemo(() => {
     const c: Record<MapStatus, number> = { native: 0, introduced: 0, invasive: 0, unknown: 0 }
     for (const x of result?.countries ?? []) c[x.status]++
-    for (const x of result?.regions ?? []) c[x.status]++
+    placed.byId.forEach((v) => c[v.status]++)
     return c
-  }, [result])
+  }, [result, placed])
 
   const grouped = useMemo(() => {
     const g: Record<MapStatus, string[]> = { native: [], introduced: [], invasive: [], unknown: [] }
     for (const x of result?.countries ?? []) g[x.status].push(x.name)
-    for (const x of result?.regions ?? []) g[x.status].push(x.name)
+    placed.byId.forEach((v) => g[v.status].push(v.name))
     ;(Object.keys(g) as MapStatus[]).forEach((k) => g[k].sort((a, b) => a.localeCompare(b)))
     return g
-  }, [result])
+  }, [result, placed])
 
   const title = result ? (result.commonName ? `${result.commonName} (${result.scientificName})` : result.scientificName) : ''
 
@@ -238,7 +277,7 @@ function MapsPage() {
       <PageBanner
         icon={<Globe className="size-10" />}
         title="World Distribution Map"
-        subtitle="Where a plant is native, introduced, or invasive — straight from iNaturalist records."
+        subtitle="Every country divided into states and provinces, colored only from iNaturalist records."
       />
       <div className="mx-auto mt-6 grid max-w-content gap-5 px-4 lg:grid-cols-[1fr_340px]">
         <SectionCard icon={Search} title="Find a plant">
@@ -329,9 +368,10 @@ function MapsPage() {
                     </details>
                   ),
               )}
-              {result.unmatched.length > 0 && (
+              {(result.unmatched.length > 0 || placed.unplaced.length > 0) && (
                 <p className="text-xs text-muted-foreground">
-                  Could not place on the map ({result.unmatched.length}): {result.unmatched.join(', ')}.
+                  Records that could not be placed on the map ({result.unmatched.length + placed.unplaced.length}):{' '}
+                  {[...result.unmatched, ...placed.unplaced].join(', ')}.
                 </p>
               )}
               <Link
@@ -359,6 +399,19 @@ function MapsPage() {
                 </span>
               </li>
             ))}
+            <li className="flex gap-3">
+              <span className="mt-0.5 flex h-4 w-5 shrink-0 overflow-hidden rounded-sm border">
+                <span className="w-1/2" style={{ background: STATUS_COLORS.native }} />
+                <span className="w-1/2" style={{ background: STATUS_COLORS.native, opacity: 0.42 }} />
+              </span>
+              <span className="flex-1">
+                <span className="block text-sm font-semibold">Solid vs. lighter shade</span>
+                <span className="block text-xs text-muted-foreground">
+                  Solid: iNaturalist has a record for that exact state/province. Lighter: only the country has a record, so the
+                  whole country is tinted and its provinces are outlined.
+                </span>
+              </span>
+            </li>
             <li className="flex gap-3">
               <span className="mt-0.5 h-4 w-5 shrink-0 rounded-sm border bg-[#f4f4f0]" />
               <span className="flex-1">
