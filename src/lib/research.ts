@@ -81,7 +81,7 @@ function parseExtract(text: string): { lead: string; sections: WikiSection[] } {
   return { lead: lead.join('\n').trim(), sections }
 }
 
-async function fetchWikipedia(title: string, host: string) {
+export async function fetchWikipedia(title: string, host: string) {
   const url =
     `https://${host}/w/api.php?` +
     qs({

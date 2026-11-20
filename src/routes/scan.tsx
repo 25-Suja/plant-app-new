@@ -21,6 +21,7 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { identifyPlant, type Identification, type Organ } from '@/lib/identify.functions'
 import { canvasToJpeg, drawToCanvas, enhanceForField, fileToImage, measureQuality } from '@/lib/image'
+import { LookAlikePanel } from '@/components/look-alikes'
 import { uuid } from '@/lib/safe'
 import { checkNativeStatus, searchLocation, type Place } from '@/lib/inat'
 import { findGuide, isConfirmedInvasive } from '@/lib/plants'
@@ -451,6 +452,31 @@ function ResultView({
         </Link>
       )}
 
+      {result.groupNote && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <p className="mb-1 font-semibold">{result.groupNote.title}</p>
+          <p className="text-xs leading-relaxed">{result.groupNote.text}</p>
+          <ul className="mt-2 grid gap-1.5 text-xs">
+            {result.groupNote.marks.map((m) => (
+              <li key={m.name}>
+                <strong className="italic">{m.name}</strong> — {m.text}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-[11px]">
+            Sources:{' '}
+            {result.groupNote.sources.map((src, i) => (
+              <span key={src.url}>
+                {i > 0 && ' · '}
+                <a href={src.url} target="_blank" rel="noreferrer" className="underline">
+                  {src.label}
+                </a>
+              </span>
+            ))}
+          </p>
+        </div>
+      )}
+
       {result.warnings?.length > 0 && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           <p className="mb-1 font-semibold">Check before you rely on this</p>
@@ -505,6 +531,8 @@ function ResultView({
           </ul>
         </div>
       )}
+
+      <LookAlikePanel key={result.scientificName} scientificName={result.scientificName} placeId={place?.id} />
 
       {result.aiSecondOpinion && (
         <p className="rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground">
