@@ -23,7 +23,8 @@ import { identifyPlant, type Identification, type Organ } from '@/lib/identify.f
 import { canvasToJpeg, drawToCanvas, enhanceForField, fileToImage, measureQuality } from '@/lib/image'
 import { LookAlikePanel } from '@/components/look-alikes'
 import { uuid } from '@/lib/safe'
-import { checkNativeStatus, searchLocation, type Place } from '@/lib/inat'
+import { searchLocation, type Place } from '@/lib/inat'
+import { checkInvasiveStatus } from '@/lib/invasive'
 import { findGuide, isConfirmedInvasive } from '@/lib/plants'
 import { cn } from '@/lib/utils'
 
@@ -45,7 +46,9 @@ const MAX_SHOTS = 5
 
 const STATUS_STYLE = (status: string) => {
   const s = status.toLowerCase()
-  if (s === 'confirmed invasive') return { label: 'CONFIRMED INVASIVE', className: 'bg-danger text-white' }
+  if (s === 'confirmed invasive') return { label: 'INVASIVE', className: 'bg-danger text-white' }
+  if (s === 'likely invasive') return { label: 'LIKELY INVASIVE', className: 'bg-danger text-white' }
+  if (s === 'invasive') return { label: 'INVASIVE', className: 'bg-danger text-white' }
   if (s === 'introduced' || s === 'naturalized') return { label: s.toUpperCase(), className: 'bg-warn text-white' }
   if (s === 'native' || s === 'endemic') return { label: s.toUpperCase(), className: 'bg-leaf text-white' }
   if (s === 'unknown / not recorded') return { label: 'NOT RECORDED IN SELECTED REGION', className: 'bg-muted text-foreground' }
@@ -74,6 +77,7 @@ function ScanPage() {
   const [step, setStep] = useState<'' | 'identify' | 'status'>('')
   const [result, setResult] = useState<Identification | null>(null)
   const [status, setStatus] = useState('')
+  const [statusNote, setStatusNote] = useState('')
   const [error, setError] = useState('')
   const [alerting, setAlerting] = useState(false)
 
@@ -159,10 +163,10 @@ function ScanPage() {
         return
       }
       setStep('status')
-      let native = await checkNativeStatus(id.scientificName, place.id)
-      if (native === 'introduced' && isConfirmedInvasive(id.scientificName)) native = 'confirmed invasive'
-      setStatus(native)
-      if (native === 'confirmed invasive') setAlerting(true)
+      const verdict = await checkInvasiveStatus(id.scientificName, place.id)
+      setStatus(verdict.status)
+      setStatusNote(verdict.note)
+      if (verdict.status === 'confirmed invasive' || verdict.status === 'likely invasive') setAlerting(true)
     } catch (e: any) {
       setError(e?.message || 'Scan failed. Please try again.')
     } finally {
@@ -355,7 +359,7 @@ function ScanPage() {
                 We couldn't find a plant in these photos. Move closer so one plant fills the frame and try again.
               </p>
             ) : (
-              <ResultView result={result} status={status} place={place} guideSlug={guide?.slug} />
+              <ResultView result={result} status={status} statusNote={statusNote} place={place} guideSlug={guide?.slug} />
             )}
           </SectionCard>
         </div>
@@ -379,17 +383,19 @@ function ScanPage() {
 function ResultView({
   result,
   status,
+  statusNote,
   place,
   guideSlug,
 }: {
   result: Identification
   status: string
+  statusNote?: string
   place: Place | null
   guideSlug?: string
 }) {
   const pct = Math.round(result.confidence * 100)
   const statusStyle = status ? STATUS_STYLE(status) : null
-  const invasive = status === 'confirmed invasive' || isConfirmedInvasive(result.scientificName)
+  const invasive = status === 'confirmed invasive' || status === 'likely invasive' || isConfirmedInvasive(result.scientificName)
   return (
     <div className="grid gap-4">
       <div>
@@ -432,7 +438,8 @@ function ResultView({
           <Loader2 className="size-4 animate-spin text-warn" />
         )}
       </div>
-      {status === 'unknown / not recorded' && (
+      {statusNote && <p className="text-xs text-muted-foreground">{statusNote}</p>}
+      {status === 'unknown / not recorded' && !statusNote && (
         <p className="text-xs text-muted-foreground">
           iNaturalist has no native-status record for this species in the selected region. This does not
           confirm that the species is invasive.
@@ -446,7 +453,7 @@ function ResultView({
           className="flex items-center justify-between gap-3 rounded-xl bg-danger px-4 py-3 text-white shadow-sm transition hover:brightness-110"
         >
           <span className="flex items-center gap-2 font-medium">
-            <Recycle className="size-5" /> How to remove & dispose of {result.commonName || 'this plant'}
+            <Recycle className="size-5" /> {guideSlug ? `How to remove & dispose of ${result.commonName || 'this plant'}` : 'General removal & disposal steps for invasive plants'}
           </span>
           <span aria-hidden>→</span>
         </Link>

@@ -122,7 +122,7 @@ async function pool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>
 
 function toMapStatus(recorded: string | null, scientificName: string): MapStatus {
   if (recorded === 'native' || recorded === 'endemic') return 'native'
-  if (isConfirmedInvasive(scientificName)) return 'invasive'
+  if (recorded === 'invasive' || isConfirmedInvasive(scientificName)) return 'invasive'
   if (recorded === 'introduced' || recorded === 'naturalized') return 'introduced'
   return 'unknown'
 }
