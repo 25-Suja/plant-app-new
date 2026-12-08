@@ -34,7 +34,7 @@ describe('excerpt', () => {
 describe('loadLookAlikes', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('builds the comparison from iNaturalist and Wikipedia responses', async () => {
+  it('builds the comparison from the plant database and Wikipedia responses', async () => {
     const json = (o: unknown) => Promise.resolve({ ok: true, json: () => Promise.resolve(o) })
     vi.stubGlobal('fetch', (input: string) => {
       const u = String(input)

@@ -34,7 +34,7 @@ function Card({ item, main }: { item: LookAlike; main?: boolean }) {
       </p>
       <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
         <a className="inline-flex items-center gap-1 underline" href={item.inatUrl} target="_blank" rel="noreferrer">
-          iNaturalist <ExternalLink className="size-3" />
+          Species page <ExternalLink className="size-3" />
         </a>
         {item.wikiUrl && (
           <a className="inline-flex items-center gap-1 underline" href={item.wikiUrl} target="_blank" rel="noreferrer">
@@ -92,10 +92,10 @@ export function LookAlikePanel({ scientificName, placeId }: { scientificName: st
             ))}
           </div>
           {data.others.length === 0 && (
-            <p className="text-xs text-muted-foreground">iNaturalist lists no close look-alikes for this plant.</p>
+            <p className="text-xs text-muted-foreground">The plant database lists no close look-alikes for this plant.</p>
           )}
           <p className="mt-1 text-[11px] text-muted-foreground">
-            Look-alikes come from iNaturalist identifications{data.genus ? ` and other ${data.genus} species` : ''}; descriptions are quoted from
+            Look-alikes come from community identifications{data.genus ? ` and other ${data.genus} species` : ''}; descriptions are quoted from
             Wikipedia (CC BY-SA) and are not always written as comparisons. Closely related species often need flowers, fruit or an
             expert to separate for certain.
           </p>

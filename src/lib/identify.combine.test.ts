@@ -22,6 +22,8 @@ const ai = (scientificName: string, confidence = 0.9) => ({
   alternatives: [],
   photoTips: [],
   needsMorePhotos: false,
+  invasiveInRegion: 'unsure' as const,
+  invasiveNote: '',
 })
 
 const runMany = (ranked: Ranked[], list: ReturnType<typeof ai>[]) =>
@@ -61,7 +63,7 @@ describe('combineIdentification', () => {
     expect(r.photoTips.join(' ')).toMatch(/toothed/)
   })
 
-  it('pushes down a species iNaturalist has never recorded nearby and warns about it', () => {
+  it('pushes down a species the plant database has never recorded nearby and warns about it', () => {
     const ranked = [cand('Frangula alnus', 0.5, 0), cand('Rhamnus cathartica', 0.4, 5100)]
     const r = run(ranked, null)!
     expect(r.scientificName).toBe('Rhamnus cathartica')
@@ -69,7 +71,7 @@ describe('combineIdentification', () => {
 
   it('warns when the top pick has no local records at all', () => {
     const r = run([cand('Frangula alnus', 0.9, 0)], null)!
-    expect(r.warnings.join(' ')).toMatch(/no research-grade iNaturalist or GBIF records/i)
+    expect(r.warnings.join(' ')).toMatch(/no research-grade or GBIF records/i)
   })
 
   it('falls back to the AI alone with low trust and says why', () => {

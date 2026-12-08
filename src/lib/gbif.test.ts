@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { bboxOf, localTotal, parseMatch } from './gbif'
 
 describe('gbif helpers', () => {
-  it('reads a bounding box from an iNaturalist place', () => {
+  it('reads a bounding box from an the plant database place', () => {
     const b = bboxOf({ bounding_box_geojson: { coordinates: [[[-85, 38], [-80, 38], [-80, 42], [-85, 42], [-85, 38]]] } })
     expect(b).toEqual({ west: -85, east: -80, south: 38, north: 42 })
     expect(bboxOf({})).toBeNull()

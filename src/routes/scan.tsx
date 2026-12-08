@@ -78,6 +78,7 @@ function ScanPage() {
   const [result, setResult] = useState<Identification | null>(null)
   const [status, setStatus] = useState('')
   const [statusNote, setStatusNote] = useState('')
+  const [statusEvidence, setStatusEvidence] = useState<{ text: string; url?: string } | null>(null)
   const [error, setError] = useState('')
   const [alerting, setAlerting] = useState(false)
 
@@ -94,7 +95,7 @@ function ScanPage() {
       return
     }
     setLocating(true)
-    setLocationMsg({ text: `Searching iNaturalist places for “${locationQuery.trim()}”…`, tone: 'muted' })
+    setLocationMsg({ text: `Searching places for “${locationQuery.trim()}”…`, tone: 'muted' })
     try {
       const matches = await searchLocation(locationQuery)
       setPlaces(matches)
@@ -118,6 +119,8 @@ function ScanPage() {
     setShots((prev) => [...prev, { ...photo, id: uuid(), organ }].slice(0, MAX_SHOTS))
     setResult(null)
     setStatus('')
+    setStatusNote('')
+    setStatusEvidence(null)
     // Suggest the next most useful plant part.
     const used = new Set([...shots.map((s) => s.organ), organ])
     const nextOrgan = (['leaf', 'bark', 'habit', 'fruit', 'flower'] as Organ[]).find((o) => !used.has(o))
@@ -148,6 +151,8 @@ function ScanPage() {
     if (!place) return setError('Search for a location and select a matching place before scanning.')
     setResult(null)
     setStatus('')
+    setStatusNote('')
+    setStatusEvidence(null)
     setStep('identify')
     try {
       const id = await identifyPlant({
@@ -166,7 +171,26 @@ function ScanPage() {
       const verdict = await checkInvasiveStatus(id.scientificName, place.id)
       setStatus(verdict.status)
       setStatusNote(verdict.note)
+      setStatusEvidence(
+        verdict.recordsRead === undefined
+          ? null
+          : {
+              text: `The plant database returned ${verdict.recordsRead} place records for this plant. For your area: ${
+                verdict.evidence?.length ? verdict.evidence.map((e) => `${e.place} = ${e.means}`).join('; ') : 'none'
+              }.`,
+              url: verdict.taxonId ? `https://www.inaturalist.org/taxa/${verdict.taxonId}` : undefined,
+            },
+      )
       if (verdict.status === 'confirmed invasive' || verdict.status === 'likely invasive') setAlerting(true)
+
+      // The AI botanist's own assessment for this region. Shown as such (not an official list); iNaturalist's label stays visible.
+      const ai = id.aiInvasive
+      const alreadyInvasive = verdict.status === 'confirmed invasive'
+      if (ai?.answer === 'yes' && verdict.status !== 'native' && verdict.status !== 'endemic' && !alreadyInvasive) {
+        setStatus('likely invasive')
+        setStatusNote(`AI botanist assessment (not an official list): ${ai.note || 'considered invasive in this region'}. Records: ${verdict.note || verdict.status}`)
+        setAlerting(true)
+      }
     } catch (e: any) {
       setError(e?.message || 'Scan failed. Please try again.')
     } finally {
@@ -338,7 +362,7 @@ function ScanPage() {
                 </li>
                 <li className={cn('flex items-center gap-2', step === 'status' ? 'text-warn' : 'text-muted-foreground')}>
                   {step === 'status' ? <Loader2 className="size-4 animate-spin" /> : <span className="size-4" />}
-                  Checking iNaturalist regional status…
+                  Checking regional status…
                 </li>
               </ol>
             )}
@@ -359,7 +383,7 @@ function ScanPage() {
                 We couldn't find a plant in these photos. Move closer so one plant fills the frame and try again.
               </p>
             ) : (
-              <ResultView result={result} status={status} statusNote={statusNote} place={place} guideSlug={guide?.slug} />
+              <ResultView result={result} status={status} statusNote={statusNote} statusEvidence={statusEvidence} place={place} guideSlug={guide?.slug} />
             )}
           </SectionCard>
         </div>
@@ -384,12 +408,14 @@ function ResultView({
   result,
   status,
   statusNote,
+  statusEvidence,
   place,
   guideSlug,
 }: {
   result: Identification
   status: string
   statusNote?: string
+  statusEvidence?: { text: string; url?: string } | null
   place: Place | null
   guideSlug?: string
 }) {
@@ -423,7 +449,7 @@ function ResultView({
             : result.agreement === 'disagree'
               ? 'Pl@ntNet and the AI second opinion disagree — treat this as unconfirmed and add photos.'
               : result.engines.plantnet
-                ? 'Identified by Pl@ntNet and checked against iNaturalist sightings in your area.'
+                ? 'Identified by Pl@ntNet and checked against recorded sightings in your area.'
                 : 'AI model only — Pl@ntNet gave no result, so confirm this before acting.'}
         </p>
       </div>
@@ -439,9 +465,17 @@ function ResultView({
         )}
       </div>
       {statusNote && <p className="text-xs text-muted-foreground">{statusNote}</p>}
+      {statusEvidence && (
+        <p className="text-[11px] text-muted-foreground">
+          {statusEvidence.text}{' '}
+          {statusEvidence.url && (
+            <a className="underline" href={statusEvidence.url} target="_blank" rel="noreferrer">See the species page</a>
+          )}
+        </p>
+      )}
       {status === 'unknown / not recorded' && !statusNote && (
         <p className="text-xs text-muted-foreground">
-          iNaturalist has no native-status record for this species in the selected region. This does not
+          The plant database has no native-status record for this species in the selected region. This does not
           confirm that the species is invasive.
         </p>
       )}
@@ -529,7 +563,7 @@ function ResultView({
                 </div>
                 {typeof a.localRecords === 'number' && (
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    {a.localRecords.toLocaleString()} iNaturalist records in this area
+                    {a.localRecords.toLocaleString()} records in this area
                   </p>
                 )}
                 {typeof a.gbifRecords === 'number' && (

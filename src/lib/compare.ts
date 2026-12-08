@@ -56,7 +56,7 @@ export function mergeLookAlikes(
     } else byId.set(id, { taxon, why: [why], localRecords: local, score })
   }
   similar.forEach((s, i) =>
-    add(s.taxon?.id, s.taxon, `Often confused with it on iNaturalist (${s.count} identifications)`, 100 - i),
+    add(s.taxon?.id, s.taxon, `Often confused with it by the community (${s.count} identifications)`, 100 - i),
   )
   congeners.forEach((c, i) =>
     add(c.taxon?.id, c.taxon, `Same genus${c.count ? `, ${c.count.toLocaleString()} research-grade records in this area` : ''}`, 60 - i, c.count),
@@ -92,7 +92,7 @@ export async function loadLookAlikes(scientificName: string, placeId?: number): 
   const hit =
     (found.results ?? []).find((r: any) => bin(r.name ?? '') === bin(scientificName) || bin(r.matched_term ?? '') === bin(scientificName)) ??
     found.results?.[0]
-  if (!hit?.id) throw new Error(`iNaturalist does not know "${scientificName}".`)
+  if (!hit?.id) throw new Error(`The plant database does not know "${scientificName}".`)
 
   const detail = (await getJson(`${API}/taxa/${hit.id}`, 1)).results?.[0]
   const genusId: number | undefined = (detail?.ancestors ?? []).find((a: any) => a.rank === 'genus')?.id

@@ -6,7 +6,7 @@ const lt = (id: number, name: string, m: string) => ({ establishment_means: m, p
 const H = [30, 1] // state 30, country 1
 
 describe('decideStatus', () => {
-  it('trusts an iNaturalist invasive label at the place, for a plant not on our list', () => {
+  it('trusts an the plant database invasive label at the place, for a plant not on our list', () => {
     const v = decideStatus([lt(30, 'Ohio, US', 'invasive')], H, 'Euonymus alatus')
     expect(v.status).toBe('confirmed invasive')
   })

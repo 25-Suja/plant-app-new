@@ -115,7 +115,7 @@ const stripHtml = (html: string) =>
 export async function loadResearch(taxonId: number): Promise<Research> {
   const detail = await getJson(`${API}/taxa/${taxonId}`)
   const t = detail.results?.[0]
-  if (!t) throw new Error('iNaturalist did not return that plant.')
+  if (!t) throw new Error('The plant database did not return that plant.')
 
   const lineage = (t.ancestors ?? []).map((a: any) => ({ rank: a.rank, name: a.name }))
   const family = lineage.find((a: any) => a.rank === 'family')?.name

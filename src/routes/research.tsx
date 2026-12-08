@@ -77,7 +77,7 @@ function ResearchPage() {
     try {
       const found = await searchPlants(term)
       if (!found.length) {
-        setError(`iNaturalist found no plant called “${term}”. Try the scientific name.`)
+        setError(`The plant database found no plant called “${term}”. Try the scientific name.`)
         setLoading(false)
         return
       }
@@ -186,7 +186,7 @@ function ResearchPage() {
                 <div><dt className="inline font-semibold">Rank: </dt><dd className="inline capitalize">{data.rank}</dd></div>
                 {data.family && <div><dt className="inline font-semibold">Family: </dt><dd className="inline">{data.family}</dd></div>}
                 {data.conservation && <div><dt className="inline font-semibold">Conservation status: </dt><dd className="inline capitalize">{data.conservation}</dd></div>}
-                {typeof data.observations === 'number' && <div><dt className="inline font-semibold">iNaturalist observations: </dt><dd className="inline">{data.observations.toLocaleString()}</dd></div>}
+                {typeof data.observations === 'number' && <div><dt className="inline font-semibold">Recorded observations: </dt><dd className="inline">{data.observations.toLocaleString()}</dd></div>}
               </dl>
               {data.lineage.length > 0 && (
                 <p className="mt-3 text-xs text-muted-foreground">
@@ -206,7 +206,7 @@ function ResearchPage() {
             </SectionCard>
 
             {data.photos.length > 0 && (
-              <SectionCard title="Photos (iNaturalist community)">
+              <SectionCard title="Photos (community)">
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {data.photos.map((p, i) => (
                     <figure key={i} className="overflow-hidden rounded-xl bg-muted">
@@ -244,7 +244,7 @@ function ResearchPage() {
               <SectionCard title="Written information">
                 <p className="text-sm text-muted-foreground">
                   No Wikipedia article was found for this plant, so no written background is shown rather than inventing
-                  one. The facts above come from iNaturalist.
+                  one. The facts above come from the plant database.
                 </p>
               </SectionCard>
             )}
@@ -253,7 +253,7 @@ function ResearchPage() {
               <ul className="grid gap-1.5 text-sm">
                 <li>
                   <a className="inline-flex items-center gap-1 underline" href={data.inatUrl} target="_blank" rel="noreferrer">
-                    iNaturalist taxon page <ExternalLink className="size-3.5" />
+                    Species page <ExternalLink className="size-3.5" />
                   </a>{' '}
                   — taxonomy, conservation status, observation count, photos.
                 </li>

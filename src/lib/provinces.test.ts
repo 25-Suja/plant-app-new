@@ -37,7 +37,7 @@ describe('province boundaries', () => {
 })
 
 describe('country names', () => {
-  it('maps iNaturalist names to ISO codes', () => {
+  it('maps the plant database names to ISO codes', () => {
     expect(countryCode('United States')).toBe('US')
     expect(countryCode('Czech Republic')).toBe('CZ')
     expect(countryCode("Côte d'Ivoire")).toBe('CI')

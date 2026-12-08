@@ -58,6 +58,8 @@ const aiSchema = z.object({
   alternatives: z.array(candidateSchema).default([]),
   photoTips: z.array(z.string()).default([]),
   needsMorePhotos: z.boolean().default(false),
+  invasiveInRegion: z.preprocess((v) => (typeof v === 'string' ? v.toLowerCase() : v), z.enum(['yes', 'no', 'unsure'])).catch('unsure').default('unsure'),
+  invasiveNote: z.string().default(''),
 })
 
 export type Candidate = z.infer<typeof candidateSchema>
@@ -74,6 +76,8 @@ export type Identification = {
   needsMorePhotos: boolean
   engines: { plantnet: boolean; botanist: boolean }
   agreement: 'agree' | 'disagree' | 'single'
+  /** The AI botanist's own view on whether the plant is invasive in the observer's region (NOT an official list). */
+  aiInvasive?: { answer: 'yes' | 'no' | 'unsure'; note: string }
   plantnetTop: Candidate[]
   warnings: string[]
   aiSecondOpinion?: Candidate
@@ -156,7 +160,7 @@ ${
         .map(
           (c) =>
             `- ${c.scientificName}${c.commonName ? ` (${c.commonName})` : ''}: ${(c.confidence * 100).toFixed(1)}%` +
-            (localTotal(c.localRecords, c.gbifRecords) == null ? '' : `, ${localTotal(c.localRecords, c.gbifRecords)} recorded sightings (iNaturalist/GBIF) in the observer's area`),
+            (localTotal(c.localRecords, c.gbifRecords) == null ? '' : `, ${localTotal(c.localRecords, c.gbifRecords)} recorded sightings in the observer's area`),
         )
         .join('\n')}\nThese come from a plant-specific recognition model. Prefer one of them unless the photos clearly contradict it, and say which visible feature decides it. Do not invent features that are not visible.`
     : 'No other recognition service was available; identify from the photos alone.'
@@ -180,7 +184,9 @@ Respond with ONLY a JSON object, no markdown, matching:
   "reasoning": "one short sentence",
   "alternatives": [{"scientificName": string, "commonName": string, "confidence": number, "howToTell": "short"}] (up to 2),
   "photoTips": [up to 2 short strings, empty if none needed],
-  "needsMorePhotos": boolean
+  "needsMorePhotos": boolean,
+  "invasiveInRegion": "yes" | "no" | "unsure" (is this species considered invasive, regulated or banned in the observer's region? Say "yes" only if you are sure, "no" only if you are sure it is not, otherwise "unsure"),
+  "invasiveNote": "short basis for that answer, e.g. which list or why; empty if unsure"
 }`
 
 type AiResult = z.infer<typeof aiSchema>
@@ -348,7 +354,7 @@ export function combineIdentification(
       warnings.push(`Close call between ${top.scientificName} and ${second.scientificName}.`)
     }
     if (localTotal(top.localRecords, top.gbifRecords) === 0) {
-      warnings.push(`There are no research-grade iNaturalist or GBIF records of ${top.scientificName} in ${region || 'the selected area'}. Double-check this identification.`)
+      warnings.push(`There are no research-grade or GBIF records of ${top.scientificName} in ${region || 'the selected area'}. Double-check this identification.`)
     }
 
     const alternatives: Candidate[] = voted.slice(1, 4).map(({ adjusted: _a, ...c }) => ({
@@ -389,7 +395,7 @@ export function combineIdentification(
       family: bestAgree ? bestAgree.family : '',
       confidence,
       keyFeatures: bestAgree ? bestAgree.keyFeatures : [],
-      reasoning: bestAgree ? bestAgree.reasoning : 'Identified by Pl@ntNet and checked against iNaturalist sightings in your area.',
+      reasoning: bestAgree ? bestAgree.reasoning : 'Identified by Pl@ntNet and checked against recorded sightings in your area.',
       alternatives,
       photoTips: needsMorePhotos ? [...marks, ...(bestAgree ? bestAgree.photoTips : []), ...genericTips].slice(0, 5) : bestAgree ? bestAgree.photoTips : [],
       needsMorePhotos,
@@ -458,7 +464,16 @@ export const identifyPlant = createServerFn({ method: 'POST' })
     const aiError = asked.length ? aiErrors.join(' | ') || 'none' : 'no AI key set (GEMINI_API_KEY, GROQ_API_KEY or ANTHROPIC_API_KEY)'
 
     const combined = combineIdentification(pn, ranked, rankedCandidates, ais, region)
-    if (combined) return combined
+    if (combined) {
+      // Use an AI opinion about invasiveness only if that model identified the SAME species as the final result.
+      const same = ais.filter((a) => a.isPlant && binomial(a.scientificName) === binomial(combined.scientificName))
+      const yes = same.find((a) => a.invasiveInRegion === 'yes')
+      const no = same.find((a) => a.invasiveInRegion === 'no')
+      if (yes && !no) combined.aiInvasive = { answer: 'yes', note: yes.invasiveNote }
+      else if (no && !yes) combined.aiInvasive = { answer: 'no', note: no.invasiveNote }
+      else if (same.length) combined.aiInvasive = { answer: 'unsure', note: '' }
+      return combined
+    }
 
     // ---- Case C: nothing worked
     const keys = [

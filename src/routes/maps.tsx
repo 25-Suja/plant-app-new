@@ -25,7 +25,7 @@ const STATUS_COLORS: Record<MapStatus, string> = {
 }
 
 const LEGEND: { status: MapStatus; name: string; description: string }[] = [
-  { status: 'native', name: 'Green · Native', description: 'iNaturalist lists it as native or endemic here.' },
+  { status: 'native', name: 'Green · Native', description: 'The plant database lists it as native or endemic here.' },
   { status: 'introduced', name: 'Orange · Introduced', description: 'Introduced or naturalized here.' },
   { status: 'invasive', name: 'Red · Invasive', description: 'Recorded as invasive here, or introduced and on the GlowBots confirmed-invasive list.' },
   { status: 'unknown', name: 'Gray · Other record', description: 'A record exists (for example cultivated or vagrant) but it is not native/introduced/invasive.' },
@@ -39,7 +39,7 @@ function MapsPage() {
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState<{ text: string; tone: 'muted' | 'ok' | 'warn' | 'danger' }>({
-    text: 'The whole world is shown. Search for a plant to color the places where iNaturalist records its status.',
+    text: 'The whole world is shown. Search for a plant to color the places where records its status.',
     tone: 'muted',
   })
   const [result, setResult] = useState<WorldMapResult | null>(null)
@@ -249,7 +249,7 @@ function MapsPage() {
       setResult(r)
       setMessage({ text: r.message, tone: 'ok' })
     } catch (err: any) {
-      setMessage({ text: err?.message || 'iNaturalist map search failed. Try again.', tone: 'danger' })
+      setMessage({ text: err?.message || 'Map search failed. Try again.', tone: 'danger' })
     } finally {
       setLoading(false)
     }
@@ -277,7 +277,7 @@ function MapsPage() {
       <PageBanner
         icon={<Globe className="size-10" />}
         title="World Distribution Map"
-        subtitle="Every country divided into states and provinces, colored only from iNaturalist records."
+        subtitle="Every country divided into states and provinces, colored only from records."
       />
       <div className="mx-auto mt-6 grid max-w-content gap-5 px-4 lg:grid-cols-[1fr_340px]">
         <SectionCard icon={Search} title="Find a plant">
@@ -330,7 +330,7 @@ function MapsPage() {
                 <p>
                   The map could not load: {mapError}
                   <br />
-                  <span className="text-muted-foreground">The lists below still show the iNaturalist results.</span>
+                  <span className="text-muted-foreground">The lists below still show the same results.</span>
                 </p>
               </div>
             )}
@@ -407,7 +407,7 @@ function MapsPage() {
               <span className="flex-1">
                 <span className="block text-sm font-semibold">Solid vs. lighter shade</span>
                 <span className="block text-xs text-muted-foreground">
-                  Solid: iNaturalist has a record for that exact state/province. Lighter: only the country has a record, so the
+                  Solid: the plant database has a record for that exact state/province. Lighter: only the country has a record, so the
                   whole country is tinted and its provinces are outlined.
                 </span>
               </span>
@@ -417,13 +417,13 @@ function MapsPage() {
               <span className="flex-1">
                 <span className="block text-sm font-semibold">No color · No record</span>
                 <span className="block text-xs text-muted-foreground">
-                  iNaturalist has no status for this place, so nothing is guessed.
+                  The plant database has no status for this place, so nothing is guessed.
                 </span>
               </span>
             </li>
           </ul>
           <p className="mt-4 text-xs text-muted-foreground">
-            A color only appears if iNaturalist has a record for it, so a given plant may not show all four colors. Try
+            A color only appears if the plant database has a record for it, so a given plant may not show all four colors. Try
             the quick picks to see native, introduced and invasive ranges together. Pinch or scroll to zoom, drag to pan,
             tap a place for details.
           </p>

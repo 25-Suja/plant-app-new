@@ -16,7 +16,15 @@ import { isConfirmedInvasive } from './plants'
 const API = 'https://api.inaturalist.org/v1'
 const bin = (n: string) => n.trim().toLowerCase().split(/\s+/).slice(0, 2).join(' ')
 
-export type InvasiveVerdict = { status: string; note: string; invasiveIn: string[] }
+export type InvasiveVerdict = {
+  status: string
+  note: string
+  invasiveIn: string[]
+  /** What iNaturalist actually returned for the selected place and its parents, so the result can be checked. */
+  evidence?: { place: string; means: string }[]
+  recordsRead?: number
+  taxonId?: number
+}
 
 const means = (lt: any): string => String(lt?.establishment_means ?? lt?.establishment_means?.establishment_means ?? '').toLowerCase()
 const placeIdOf = (lt: any): number | undefined => lt?.place?.id ?? lt?.place_id
@@ -51,39 +59,39 @@ export function decideStatus(listedTaxa: any[], hierarchy: number[], scientificN
   ]
   const shortList = invasiveElsewhere.slice(0, 4)
   const elsewhereText = invasiveElsewhere.length
-    ? `iNaturalist labels it invasive in ${shortList.join(', ')}${invasiveElsewhere.length > shortList.length ? ` and ${invasiveElsewhere.length - shortList.length} more places` : ''}.`
+    ? `The plant database labels it invasive in ${shortList.join(', ')}${invasiveElsewhere.length > shortList.length ? ` and ${invasiveElsewhere.length - shortList.length} more places` : ''}.`
     : ''
 
   const nativeHere = here?.means === 'native' || here?.means === 'endemic'
-  if (nativeHere) return { status: here!.means, note: `iNaturalist lists it as ${here!.means} in ${here!.placeName}.`, invasiveIn: invasiveElsewhere }
+  if (nativeHere) return { status: here!.means, note: `The plant database lists it as ${here!.means} in ${here!.placeName}.`, invasiveIn: invasiveElsewhere }
 
   if (invasiveInHierarchy) {
     const where = invasiveInHierarchy.place?.display_name ?? invasiveInHierarchy.place?.name ?? 'this area'
-    return { status: 'confirmed invasive', note: `iNaturalist labels it invasive in ${where}.`, invasiveIn: invasiveElsewhere }
+    return { status: 'confirmed invasive', note: `The plant database labels it invasive in ${where}.`, invasiveIn: invasiveElsewhere }
   }
   if (here?.means === 'invasive') {
-    return { status: 'confirmed invasive', note: `iNaturalist labels it invasive in ${here.placeName}.`, invasiveIn: invasiveElsewhere }
+    return { status: 'confirmed invasive', note: `The plant database labels it invasive in ${here.placeName}.`, invasiveIn: invasiveElsewhere }
   }
 
   const introducedHere = here?.means === 'introduced' || here?.means === 'naturalized' || here?.means === 'naturalised'
   if (introducedHere) {
     if (isConfirmedInvasive(scientificName)) {
-      return { status: 'confirmed invasive', note: `iNaturalist records it as ${here!.means} in ${here!.placeName}, and it is on this app's confirmed-invasive list.`, invasiveIn: invasiveElsewhere }
+      return { status: 'confirmed invasive', note: `The plant database records it as ${here!.means} in ${here!.placeName}, and it is on this app's confirmed-invasive list.`, invasiveIn: invasiveElsewhere }
     }
     if (invasiveElsewhere.length) {
       return {
         status: 'likely invasive',
-        note: `iNaturalist records it as ${here!.means} here (not specifically "invasive"). ${elsewhereText} Treat it as a likely invasive and check local rules.`,
+        note: `The plant database records it as ${here!.means} here (not specifically "invasive"). ${elsewhereText} Treat it as a likely invasive and check local rules.`,
         invasiveIn: invasiveElsewhere,
       }
     }
-    return { status: here!.means, note: `iNaturalist records it as ${here!.means} in ${here!.placeName}; no place labels it invasive in the data checked.`, invasiveIn: [] }
+    return { status: here!.means, note: `The plant database records it as ${here!.means} in ${here!.placeName}; its place records do not label it invasive here.`, invasiveIn: [] }
   }
 
   // No label for the area.
   return {
     status: 'unknown / not recorded',
-    note: invasiveElsewhere.length ? `iNaturalist has no label for this area. ${elsewhereText}` : '',
+    note: invasiveElsewhere.length ? `The plant database has no label for this area. ${elsewhereText}` : '',
     invasiveIn: invasiveElsewhere,
   }
 }
@@ -101,13 +109,18 @@ export async function checkInvasiveStatus(scientificName: string, placeId: numbe
     // ancestor_place_ids runs from the broadest place to the nearest parent; reverse so the nearest comes first.
     const ancestors: number[] = [...((place?.results?.[0]?.ancestor_place_ids as number[]) ?? [])].reverse()
     const hierarchy = [placeId, ...ancestors.filter((id) => id !== placeId)]
-    const verdict = decideStatus(detail.results?.[0]?.listed_taxa ?? [], hierarchy, scientificName)
+    const listed: any[] = detail.results?.[0]?.listed_taxa ?? []
+    const inH = new Set(hierarchy)
+    const evidence = listed
+      .filter((lt) => means(lt) && inH.has(placeIdOf(lt) as number))
+      .map((lt) => ({ place: String(lt.place?.display_name ?? lt.place?.name ?? placeIdOf(lt)), means: means(lt) }))
+    const verdict = { ...decideStatus(listed, hierarchy, scientificName), evidence, recordsRead: listed.length, taxonId: hit.id as number }
     if (verdict.status !== 'unknown / not recorded') return verdict
 
     // Checklists on the taxon had nothing for this area: try the per-place lookup used before.
     const old = await checkNativeStatus(scientificName, placeId)
     if (old === 'error checking status' || old === 'unknown / not recorded') return verdict
-    return { status: old === 'introduced' && isConfirmedInvasive(scientificName) ? 'confirmed invasive' : old, note: `iNaturalist records it as ${old} here.`, invasiveIn: verdict.invasiveIn }
+    return { status: old === 'introduced' && isConfirmedInvasive(scientificName) ? 'confirmed invasive' : old, note: `The plant database records it as ${old} here.`, invasiveIn: verdict.invasiveIn }
   } catch {
     const old = await checkNativeStatus(scientificName, placeId)
     return { status: old === 'introduced' && isConfirmedInvasive(scientificName) ? 'confirmed invasive' : old, note: '', invasiveIn: [] }

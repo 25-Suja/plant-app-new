@@ -10,7 +10,7 @@ import { findGuide } from '@/lib/plants'
 import { loadRegion, type RegionPlant, type RegionResult } from '@/lib/region'
 
 export const Route = createFileRoute('/region')({
-  head: () => ({ meta: [{ title: 'Plants by State · GlowBots' }] }),
+  head: () => ({ meta: [{ title: 'Plant Atlas · GlowBots' }] }),
   component: RegionPage,
 })
 
@@ -92,7 +92,7 @@ function RegionPage() {
     try {
       setData(await loadRegion(p.id, p.displayName))
     } catch (e: any) {
-      setError(e?.message ? `iNaturalist did not respond (${e.message}). Try again.` : 'iNaturalist did not respond. Try again.')
+      setError(e?.message ? `The plant database did not respond (${e.message}). Try again.` : 'The plant database did not respond. Try again.')
     } finally {
       setLoading(false)
     }
@@ -124,8 +124,8 @@ function RegionPage() {
     <div className="pb-14">
       <PageBanner
         icon={<MapPin className="size-10" />}
-        title="Plants by State"
-        subtitle="Enter a state to see its recorded invasive and threatened plants, then open disposal, map or research."
+        title="Plant Atlas"
+        subtitle="Pick a state to see its invasive and threatened plants."
       />
       <div className="mx-auto mt-6 grid max-w-content gap-5 px-4">
         <SectionCard icon={Search} title="Choose a state or province">
@@ -147,15 +147,15 @@ function RegionPage() {
           <>
             <p className="text-sm font-semibold">Results for {data.placeName}</p>
             <List title="Invasive plants" tone="danger" items={data.invasive}
-              empty="No plants in iNaturalist's data are labeled invasive here. That does not mean none exist." />
+              empty="No plants in our data are labeled invasive here. That does not mean none exist." />
             <List title="Threatened & endangered plants" tone="warn" items={data.threatened}
-              empty="iNaturalist has no research-grade records of threatened plants here." />
+              empty="The plant database has no research-grade records of threatened plants here." />
             <List title="Other introduced plants" items={data.introduced}
               empty="No other introduced plants recorded." />
             <p className="text-xs text-muted-foreground">
-              Data: iNaturalist research-grade records (wild, not cultivated) up to 200 species per list. These lists show what people have
+              Data: research-grade records (wild, not cultivated) up to 200 species per list. These lists show what people have
               recorded, not a complete inventory{data.checkedChecklists ? '' : '; the invasive checklist lookup did not respond, so only our own confirmed-invasive list was used'}.
-              “Invasive” means iNaturalist’s place checklist says so or the plant is on this app’s confirmed list; official state invasive-species lists
+              “Invasive” means the plant database’s place checklist says so or the plant is on this app’s confirmed list; official state invasive-species lists
               may differ. Threatened plants are protected in many places, so do not dig up or remove them.
             </p>
           </>

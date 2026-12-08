@@ -56,7 +56,7 @@ export function checklistSaysInvasive(taxon: any, placeIds: Set<number>): boolea
 export function threatNote(taxon: any): string {
   const cs = taxon?.conservation_status
   const label = cs?.status_name || cs?.status
-  return label ? `Conservation status: ${String(label).replace(/_/g, ' ')} (iNaturalist)` : 'Marked threatened in this place on iNaturalist'
+  return label ? `Conservation status: ${String(label).replace(/_/g, ' ')}` : 'Marked threatened in this place in the plant database'
 }
 
 /** Pure sorting/classification step (tested with fixtures). */
@@ -77,10 +77,10 @@ export function classify(
         toPlant(
           r,
           byChecklist && byList
-            ? 'Invasive here per the iNaturalist checklist, and on our confirmed-invasive list'
+            ? 'Invasive here per the regional checklist, and on our confirmed-invasive list'
             : byChecklist
-              ? 'Labeled invasive here in the iNaturalist checklist'
-              : 'On our confirmed-invasive list; iNaturalist records it as introduced here',
+              ? 'Labeled invasive here in the regional checklist'
+              : 'On our confirmed-invasive list; the plant database records it as introduced here',
         ),
       )
     } else other.push(toPlant(r, 'Introduced here (not labeled invasive in the data we checked)'))

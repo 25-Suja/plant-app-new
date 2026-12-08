@@ -134,7 +134,7 @@ export async function buildPlantMap(
   const query = plantName.trim()
   const taxa = await getJson(`${API}/taxa?${qs({ q: query, rank: 'species', per_page: 1 })}`)
   const taxon = taxa.results?.[0]
-  if (!taxon?.id) throw new Error(`No iNaturalist species found for "${query}".`)
+  if (!taxon?.id) throw new Error(`No species found for "${query}".`)
   const scientificName: string = taxon.name ?? query
 
   onProgress?.(`Found ${scientificName}. Gathering research-grade observations…`)
@@ -189,7 +189,7 @@ export async function buildPlantMap(
   if (!regions.length) {
     throw new Error(`No state or province boundaries with recorded status were available for ${scientificName}.`)
   }
-  let message = `${scientificName}: ${regions.length} state/province regions filled from iNaturalist status records.`
+  let message = `${scientificName}: ${regions.length} state/province regions filled from the plant database status records.`
   if (failed) message += ` ${failed} region request(s) failed.`
   return {
     scientificName,
@@ -236,10 +236,10 @@ export async function buildWorldMap(
   const query = plantName.trim()
   const taxa = await getJson(`${API}/taxa?${qs({ q: query, per_page: 1 })}`)
   const taxon = taxa.results?.[0]
-  if (!taxon?.id) throw new Error(`No iNaturalist taxon found for "${query}".`)
+  if (!taxon?.id) throw new Error(`No taxon found for "${query}".`)
   const scientificName: string = taxon.name ?? query
 
-  onProgress?.(`Found ${scientificName}. Reading iNaturalist status records worldwide…`)
+  onProgress?.(`Found ${scientificName}. Reading the plant database status records worldwide…`)
   const detail = await getJson(`${API}/taxa/${taxon.id}`)
   const listedTaxa: any[] = detail.results?.[0]?.listed_taxa ?? []
 
@@ -272,7 +272,7 @@ export async function buildWorldMap(
   const list = [...countries.values()]
   if (!list.length && !provinceRecords.length) {
     throw new Error(
-      `iNaturalist has no recorded native/introduced status for ${scientificName}. Nothing is shown rather than guessing.`,
+      `The plant database has no recorded native/introduced status for ${scientificName}. Nothing is shown rather than guessing.`,
     )
   }
   return {
@@ -282,6 +282,6 @@ export async function buildWorldMap(
     countries: list,
     provinceRecords,
     unmatched,
-    message: `${scientificName}: iNaturalist has status records for ${list.length} countries and ${provinceRecords.length} states/provinces.`,
+    message: `${scientificName}: the plant database has status records for ${list.length} countries and ${provinceRecords.length} states/provinces.`,
   }
 }
